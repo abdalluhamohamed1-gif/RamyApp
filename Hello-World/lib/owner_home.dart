@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -80,6 +81,9 @@ class _MessagesTabState extends State<MessagesTab> {
   WebSocketChannel? _channel;
   StreamSubscription? _sub;
   StreamSubscription<void>? _audioCompleteSub;
+  Timer? _voiceTimeout;
+  Uint8List? _currentVoiceBytes;
+  bool _forceLocalFallback = false;
   String _status = 'غير متصل';
   String? _currentId;
   String? _currentText;
@@ -106,6 +110,7 @@ class _MessagesTabState extends State<MessagesTab> {
     await _voiceClone.load();
     if (mounted) {
       setState(() => _useClonedVoice = _voiceClone.enabled && _voiceClone.isReady);
+      _sendVoiceMode();
     }
   }
 
@@ -117,12 +122,16 @@ class _MessagesTabState extends State<MessagesTab> {
       builder: (_) => VoiceCloneSettingsDialog(
         initialEndpoint: _voiceClone.endpoint ??
             _voiceClone.endpointFromWebSocket(widget.serverUrl),
+        initialToken: _voiceClone.ownerToken ?? '',
       ),
     );
     if (saved == true && mounted) {
       final enable = _voiceClone.isReady;
       await _voiceClone.saveEnabled(enable);
-      if (mounted) setState(() => _useClonedVoice = enable);
+      if (mounted) {
+        setState(() => _useClonedVoice = enable);
+        _sendVoiceMode();
+      }
     }
   }
 
@@ -133,6 +142,14 @@ class _MessagesTabState extends State<MessagesTab> {
     }
     await _voiceClone.saveEnabled(enabled);
     setState(() => _useClonedVoice = enabled);
+    _sendVoiceMode();
+  }
+
+  void _sendVoiceMode() {
+    _channel?.sink.add(jsonEncode({
+      'type': 'voice_mode',
+      'enabled': _useClonedVoice && _voiceClone.isReady,
+    }));
   }
 
   void _connect() {
@@ -146,6 +163,17 @@ class _MessagesTabState extends State<MessagesTab> {
             msg['text'] as String,
             (msg['clientName'] ?? '') as String,
           );
+        } else if (msg['type'] == 'voice_audio' && msg['id'] == _currentId) {
+          _voiceTimeout?.cancel();
+          try {
+            _currentVoiceBytes = base64Decode(msg['audioBase64'] as String);
+            _forceLocalFallback = false;
+            _speakOnce();
+          } catch (_) {
+            _fallbackToLocal('تعذر قراءة ملف الصوت المستنسخ.');
+          }
+        } else if (msg['type'] == 'voice_error' && msg['id'] == _currentId) {
+          _fallbackToLocal('تعذر توليد الصوت المستنسخ؛ سيُستخدم الصوت الافتراضي.');
         }
       },
       onError: (_) => setState(() => _status = 'خطأ في الاتصال'),
@@ -153,6 +181,7 @@ class _MessagesTabState extends State<MessagesTab> {
     );
     setState(() => _status = 'متصل');
     _channel!.sink.add(jsonEncode({'type': 'hello', 'role': 'owner'}));
+    _sendVoiceMode();
   }
 
   /// يكرر النطق حتى يضغط صاحب العمل "موافق"
@@ -162,8 +191,17 @@ class _MessagesTabState extends State<MessagesTab> {
       _currentId = id;
       _currentText = text;
       _currentClient = client;
+      _currentVoiceBytes = null;
     });
-    _speakOnce();
+    _forceLocalFallback = false;
+    if (_useClonedVoice && _voiceClone.isReady) {
+      _speaking = true;
+      _voiceTimeout = Timer(const Duration(seconds: 90), () {
+        _fallbackToLocal('استغرق توليد الصوت وقتًا طويلًا؛ سيُستخدم الصوت الافتراضي.');
+      });
+    } else {
+      _speakOnce();
+    }
     _loopTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!_speaking) _speakOnce();
     });
@@ -177,35 +215,35 @@ class _MessagesTabState extends State<MessagesTab> {
         : 'رسالة من $_currentClient. ';
     final text = '$prefix${_currentText!}';
     final token = ++_speechToken;
-    if (_useClonedVoice && _voiceClone.isReady) {
-      try {
-        final wav = await _voiceClone.synthesize(text);
-        if (!mounted || token != _speechToken) return;
-        await _audioPlayer.stop();
-        await _audioPlayer.play(BytesSource(wav));
-        return;
-      } catch (error) {
-        if (!mounted || token != _speechToken) return;
-        // Keep the existing local Arabic TTS as a fallback if the API is down.
-        _speaking = false;
-        setState(() => _useClonedVoice = false);
-        unawaited(_voiceClone.saveEnabled(false));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('تعذر الوصول إلى خدمة الصوت؛ سيُستخدم الصوت الافتراضي. $error'),
-          ),
-        );
-      }
+    if (_useClonedVoice && _voiceClone.isReady && !_forceLocalFallback) {
+      final wav = _currentVoiceBytes;
+      if (wav == null) return; // بانتظار الملف الصوتي الذي يولده الخادم
+      await _audioPlayer.stop();
+      await _audioPlayer.play(BytesSource(wav));
+      return;
     }
     if (mounted && token == _speechToken) {
       await _tts.speak(text);
     }
   }
 
+  void _fallbackToLocal(String reason) {
+    _voiceTimeout?.cancel();
+    _currentVoiceBytes = null;
+    _forceLocalFallback = true;
+    _speaking = false;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+    }
+    _speakOnce();
+  }
+
   void _stopLoop() {
     _speechToken++;
     _loopTimer?.cancel();
     _loopTimer = null;
+    _voiceTimeout?.cancel();
+    _voiceTimeout = null;
     _tts.stop();
     unawaited(_audioPlayer.stop());
     _speaking = false;
@@ -247,6 +285,7 @@ class _MessagesTabState extends State<MessagesTab> {
     _stopLoop();
     _sub?.cancel();
     _audioCompleteSub?.cancel();
+    _sendVoiceMode();
     _channel?.sink.close();
     unawaited(_audioPlayer.dispose());
     super.dispose();
@@ -274,9 +313,11 @@ class _MessagesTabState extends State<MessagesTab> {
             contentPadding: EdgeInsets.zero,
             title: const Text('التحدث بصوتي المستنسخ'),
             subtitle: Text(
-              _voiceClone.hasSample
-                  ? 'العينة: ${_voiceClone.sampleName}'
-                  : 'اختر عينة WAV من إعداد الصوت؛ وإلا سيستخدم التطبيق الصوت المحلي.',
+              _voiceClone.profileConfigured
+                  ? 'عينة صوت محفوظة على الخادم'
+                  : _voiceClone.sampleName != null
+                      ? 'العينة المختارة: ${_voiceClone.sampleName} — احفظها لرفعها'
+                      : 'ارفع عينة WAV من إعداد الصوت؛ وإلا سيستخدم التطبيق الصوت المحلي.',
             ),
             value: _useClonedVoice,
             onChanged: _setCloneEnabled,
