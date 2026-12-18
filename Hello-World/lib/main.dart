@@ -1,0 +1,173 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'owner_home.dart';
+
+// عنوان سيرفر الربط. غيّره إلى عنوان السيرفر الفعلي.
+const String kServerUrl = 'ws://10.0.2.2:8080';
+
+void main() => runApp(const VoiceOrderApp());
+
+class VoiceOrderApp extends StatelessWidget {
+  const VoiceOrderApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'رسائل العمل',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      home: const RoleSelectPage(),
+    );
+  }
+}
+
+class RoleSelectPage extends StatelessWidget {
+  const RoleSelectPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('اختر الدور')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilledButton.icon(
+              icon: const Icon(Icons.person),
+              label: const Text('أنا العميل'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ClientPage()),
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              icon: const Icon(Icons.business_center),
+              label: const Text('أنا صاحب العمل'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => OwnerHome(serverUrl: kServerUrl)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ---------- واجهة العميل ----------
+class ClientPage extends StatefulWidget {
+  const ClientPage({super.key});
+
+  @override
+  State<ClientPage> createState() => _ClientPageState();
+}
+
+class _ClientPageState extends State<ClientPage> {
+  final _nameCtrl = TextEditingController();
+  final _msgCtrl = TextEditingController();
+  WebSocketChannel? _channel;
+  StreamSubscription? _sub;
+  String _status = 'غير متصل';
+  String? _pendingId;
+  String? _lastResult;
+
+  @override
+  void initState() {
+    super.initState();
+    _connect();
+  }
+
+  void _connect() {
+    _channel = WebSocketChannel.connect(Uri.parse(kServerUrl));
+    _sub = _channel!.stream.listen(
+      (data) {
+        final msg = jsonDecode(data as String) as Map<String, dynamic>;
+        if (msg['type'] == 'approved' && msg['id'] == _pendingId) {
+          setState(() {
+            _lastResult = 'تمت الموافقة على رسالتك ✅';
+            _pendingId = null;
+          });
+        }
+      },
+      onError: (_) => setState(() => _status = 'خطأ في الاتصال'),
+      onDone: () => setState(() => _status = 'انقطع الاتصال'),
+    );
+    setState(() => _status = 'متصل');
+    _channel!.sink.add(jsonEncode({'type': 'hello', 'role': 'client'}));
+  }
+
+  void _send() {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty || _channel == null) return;
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    _channel!.sink.add(jsonEncode({
+      'type': 'message',
+      'id': id,
+      'text': text,
+      'clientName': _nameCtrl.text.trim(),
+    }));
+    setState(() {
+      _pendingId = id;
+      _lastResult = 'تم الإرسال، بانتظار موافقة صاحب العمل...';
+    });
+    _msgCtrl.clear();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _channel?.sink.close();
+    _nameCtrl.dispose();
+    _msgCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('العميل')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('الحالة: $_status'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'اسمك (كما سجله صاحب العمل)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _msgCtrl,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'اكتب رسالتك',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              icon: const Icon(Icons.send),
+              label: const Text('إرسال'),
+              onPressed: _pendingId == null ? _send : null,
+            ),
+            const SizedBox(height: 20),
+            if (_lastResult != null)
+              Text(_lastResult!, style: const TextStyle(fontSize: 16)),
+          ],
+        ),
+      ),
+    );
+  }
+}
