@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'store.dart';
+import 'voice_clone.dart';
 
 /// الشاشة الرئيسية لصاحب العمل: رسائل، عملاء، تقارير
 class OwnerHome extends StatefulWidget {
@@ -73,22 +75,64 @@ class MessagesTab extends StatefulWidget {
 
 class _MessagesTabState extends State<MessagesTab> {
   final FlutterTts _tts = FlutterTts();
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  final VoiceCloneService _voiceClone = VoiceCloneService.instance;
   WebSocketChannel? _channel;
   StreamSubscription? _sub;
+  StreamSubscription<void>? _audioCompleteSub;
   String _status = 'غير متصل';
   String? _currentId;
   String? _currentText;
   String? _currentClient;
   Timer? _loopTimer;
   bool _speaking = false;
+  bool _useClonedVoice = false;
+  int _speechToken = 0;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadVoiceSettings());
+    _audioCompleteSub = _audioPlayer.onPlayerComplete.listen((_) {
+      _speaking = false;
+    });
     _tts.setLanguage('ar');
     _tts.setSpeechRate(0.45);
     _tts.setCompletionHandler(() => _speaking = false);
     _connect();
+  }
+
+  Future<void> _loadVoiceSettings() async {
+    await _voiceClone.load();
+    if (mounted) {
+      setState(() => _useClonedVoice = _voiceClone.enabled && _voiceClone.isReady);
+    }
+  }
+
+  Future<void> _openVoiceSettings() async {
+    await _voiceClone.load();
+    if (!mounted) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => VoiceCloneSettingsDialog(
+        initialEndpoint: _voiceClone.endpoint ??
+            _voiceClone.endpointFromWebSocket(widget.serverUrl),
+      ),
+    );
+    if (saved == true && mounted) {
+      final enable = _voiceClone.isReady;
+      await _voiceClone.saveEnabled(enable);
+      if (mounted) setState(() => _useClonedVoice = enable);
+    }
+  }
+
+  Future<void> _setCloneEnabled(bool enabled) async {
+    if (enabled && !_voiceClone.isReady) {
+      await _openVoiceSettings();
+      return;
+    }
+    await _voiceClone.saveEnabled(enabled);
+    setState(() => _useClonedVoice = enabled);
   }
 
   void _connect() {
@@ -131,13 +175,39 @@ class _MessagesTabState extends State<MessagesTab> {
     final prefix = (_currentClient == null || _currentClient!.isEmpty)
         ? ''
         : 'رسالة من $_currentClient. ';
-    await _tts.speak('$prefix${_currentText!}');
+    final text = '$prefix${_currentText!}';
+    final token = ++_speechToken;
+    if (_useClonedVoice && _voiceClone.isReady) {
+      try {
+        final wav = await _voiceClone.synthesize(text);
+        if (!mounted || token != _speechToken) return;
+        await _audioPlayer.stop();
+        await _audioPlayer.play(BytesSource(wav));
+        return;
+      } catch (error) {
+        if (!mounted || token != _speechToken) return;
+        // Keep the existing local Arabic TTS as a fallback if the API is down.
+        _speaking = false;
+        setState(() => _useClonedVoice = false);
+        unawaited(_voiceClone.saveEnabled(false));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر الوصول إلى خدمة الصوت؛ سيُستخدم الصوت الافتراضي. $error'),
+          ),
+        );
+      }
+    }
+    if (mounted && token == _speechToken) {
+      await _tts.speak(text);
+    }
   }
 
   void _stopLoop() {
+    _speechToken++;
     _loopTimer?.cancel();
     _loopTimer = null;
     _tts.stop();
+    unawaited(_audioPlayer.stop());
     _speaking = false;
   }
 
@@ -176,7 +246,9 @@ class _MessagesTabState extends State<MessagesTab> {
   void dispose() {
     _stopLoop();
     _sub?.cancel();
+    _audioCompleteSub?.cancel();
     _channel?.sink.close();
+    unawaited(_audioPlayer.dispose());
     super.dispose();
   }
 
@@ -188,7 +260,27 @@ class _MessagesTabState extends State<MessagesTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('الحالة: $_status'),
+          Row(
+            children: [
+              Expanded(child: Text('الحالة: $_status')),
+              TextButton.icon(
+                onPressed: _openVoiceSettings,
+                icon: const Icon(Icons.tune),
+                label: const Text('إعداد الصوت'),
+              ),
+            ],
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('التحدث بصوتي المستنسخ'),
+            subtitle: Text(
+              _voiceClone.hasSample
+                  ? 'العينة: ${_voiceClone.sampleName}'
+                  : 'اختر عينة WAV من إعداد الصوت؛ وإلا سيستخدم التطبيق الصوت المحلي.',
+            ),
+            value: _useClonedVoice,
+            onChanged: _setCloneEnabled,
+          ),
           const SizedBox(height: 20),
           Expanded(
             child: Center(

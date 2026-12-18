@@ -6,8 +6,12 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'owner_home.dart';
 
-// عنوان سيرفر الربط. غيّره إلى عنوان السيرفر الفعلي.
-const String kServerUrl = 'ws://10.0.2.2:8080';
+// للإنتاج مرّر رابط Railway عبر --dart-define=VOICE_SERVER_WS_URL=wss://HOST.
+// العنوان الافتراضي مخصص لمحاكي Android أثناء التطوير المحلي.
+const String kServerUrl = String.fromEnvironment(
+  'VOICE_SERVER_WS_URL',
+  defaultValue: 'ws://10.0.2.2:8080',
+);
 
 void main() => runApp(const VoiceOrderApp());
 
