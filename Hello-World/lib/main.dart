@@ -7,10 +7,10 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'owner_home.dart';
 
 // للإنتاج مرّر رابط Railway عبر --dart-define=VOICE_SERVER_WS_URL=wss://HOST.
-// العنوان الافتراضي مخصص لمحاكي Android أثناء التطوير المحلي.
+// رابط الخادم الإنتاجي مخفي داخل التطبيق ويمكن تغييره وقت البناء عبر dart-define.
 const String kServerUrl = String.fromEnvironment(
   'VOICE_SERVER_WS_URL',
-  defaultValue: 'ws://10.0.2.2:8080',
+  defaultValue: 'wss://my-voice-server-production.up.railway.app',
 );
 
 void main() => runApp(const VoiceOrderApp());
