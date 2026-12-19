@@ -24,9 +24,62 @@ class VoiceOrderApp extends StatelessWidget {
       title: 'رسائل العمل',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const DemoLoginPage(),
+      home: const WelcomePage(),
     );
   }
+}
+
+class WelcomePage extends StatelessWidget {
+  const WelcomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: Image.asset(
+                      'assets/images/owner_photo.png',
+                      width: 220,
+                      height: 220,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  const Text(
+                    'مصنع السعيد للثلج',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'مصنع متخصص في إنتاج وتوفير الثلج بجودة عالية، مع خدمة موثوقة وسريعة للعملاء.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 17, height: 1.6),
+                  ),
+                  const SizedBox(height: 30),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DemoLoginPage()),
+                    ),
+                    icon: const Icon(Icons.login),
+                    label: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                      child: Text('الانتقال إلى تسجيل الدخول'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class DemoLoginPage extends StatefulWidget {
