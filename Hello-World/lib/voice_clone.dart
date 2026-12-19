@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -137,7 +138,12 @@ class VoiceCloneService {
         sample,
         filename: _sampleName ?? 'voice.wav',
       ));
-    final streamed = await request.send().timeout(const Duration(seconds: 45));
+    final streamed = await request.send().timeout(
+      const Duration(minutes: 5),
+      onTimeout: () => throw TimeoutException(
+        'انتهت مهلة رفع عينة الصوت. تأكد من أن خدمة الصوت تعمل ثم أعد المحاولة.',
+      ),
+    );
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode != 200) throw Exception(_responseDetail(response));
     _profileConfigured = true;

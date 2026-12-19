@@ -24,9 +24,87 @@ class VoiceOrderApp extends StatelessWidget {
       title: 'رسائل العمل',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const RoleSelectPage(),
+      home: const DemoLoginPage(),
     );
   }
+}
+
+class DemoLoginPage extends StatefulWidget {
+  const DemoLoginPage({super.key});
+
+  @override
+  State<DemoLoginPage> createState() => _DemoLoginPageState();
+}
+
+class _DemoLoginPageState extends State<DemoLoginPage> {
+  final _passwordController = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _login() {
+    final password = _passwordController.text.trim();
+    if (password == 'Ramy1234') {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => OwnerHome(serverUrl: kServerUrl)),
+      );
+    } else if (password == 'Customer1234') {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ClientPage()),
+      );
+    } else {
+      setState(() => _error = 'رمز الدخول غير صحيح.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('تسجيل الدخول التجريبي')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(Icons.lock_person, size: 72),
+                  const SizedBox(height: 20),
+                  const Text('أدخل رمز الدخول للمتابعة', textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    onSubmitted: (_) => _login(),
+                    decoration: const InputDecoration(
+                      labelText: 'رمز الدخول', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _login,
+                    icon: const Icon(Icons.login),
+                    label: const Text('دخول'),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                  ],
+                  const SizedBox(height: 24),
+                  const Text('تجريبيًا: Ramy1234 لصاحب العمل، Customer1234 للعميل.',
+                      textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class RoleSelectPage extends StatelessWidget {
