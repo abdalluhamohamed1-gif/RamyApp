@@ -88,20 +88,25 @@ class VoiceCloneService {
   Future<String> pickSample() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['wav'],
+      allowedExtensions: const ['wav', 'opus'],
       withData: true,
     );
     if (result == null || result.files.isEmpty) return 'لم يتم اختيار ملف.';
     final file = result.files.single;
+    final extension = (file.extension ?? '').toLowerCase();
     final bytes = file.bytes;
     if (bytes == null || bytes.isEmpty) {
-      throw Exception('تعذرت قراءة ملف الصوت. اختر WAV محفوظًا على الجهاز.');
+      throw Exception('تعذرت قراءة ملف الصوت. اختر WAV أو OPUS محفوظًا على الجهاز.');
     }
     if (bytes.length > maxSampleBytes) throw Exception('حجم العينة يجب ألا يتجاوز 15 ميغابايت.');
-    if (bytes.length < 12 ||
-        String.fromCharCodes(bytes.sublist(0, 4)) != 'RIFF' ||
-        String.fromCharCodes(bytes.sublist(8, 12)) != 'WAVE') {
-      throw Exception('الملف لا يبدو بصيغة WAV صحيحة.');
+    if (extension == 'wav') {
+      if (bytes.length < 12 ||
+          String.fromCharCodes(bytes.sublist(0, 4)) != 'RIFF' ||
+          String.fromCharCodes(bytes.sublist(8, 12)) != 'WAVE') {
+        throw Exception('الملف لا يبدو بصيغة WAV صحيحة.');
+      }
+    } else if (extension != 'opus') {
+      throw Exception('امتداد غير مدعوم. اختر ملفًا بصيغة WAV أو OPUS.');
     }
     _sampleBytes = bytes;
     _sampleName = file.name;
@@ -269,13 +274,13 @@ class _VoiceCloneSettingsDialogState extends State<VoiceCloneSettingsDialog> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _chooseSample,
                 icon: const Icon(Icons.audio_file),
-                label: Text(_service.sampleName ?? 'اختر عينة صوت WAV'),
+                label: Text(_service.sampleName ?? 'اختر عينة صوت WAV أو OPUS'),
               ),
               const SizedBox(height: 8),
               Text(
                 _service.profileConfigured
                     ? 'العينة محفوظة على الخادم. اختر عينة جديدة فقط إذا أردت استبدالها.'
-                    : 'اختر تسجيلًا واضحًا لصوتك. تُرفع العينة مرة واحدة إلى الخادم ولا تُضاف إلى GitHub.',
+                    : 'اختر تسجيلًا واضحًا بصيغة WAV أو OPUS. تُرفع العينة إلى الخادم ولا تُضاف إلى GitHub.',
                 style: const TextStyle(fontSize: 12),
               ),
               if (_message != null) ...[
